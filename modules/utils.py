@@ -8,10 +8,20 @@ from modules import settings
 from modules.database import PresenzaLab
 
 MQTT_TOPICS: list[dict]=list()
+MQTT_TOPIC_KEYS = {"topic", "subscribe_roles", "publish_roles", "qos"}
 
 def update_mqtt_topics():
+    """Fetch the MQTT topics list. On any error, raise and keep the previous list."""
     global MQTT_TOPICS
-    MQTT_TOPICS = requests.get(settings.TLM_MQTT_TOPICS_URL, timeout=3).json()
+    res = requests.get(settings.TLM_MQTT_TOPICS_URL, timeout=3)
+    res.raise_for_status()
+    topics = res.json()
+    if not isinstance(topics, list) or not topics:
+        raise ValueError(f"MQTT topics must be a non-empty list, got {type(topics).__name__}")
+    for topic in topics:
+        if not isinstance(topic, dict) or not MQTT_TOPIC_KEYS <= topic.keys():
+            raise ValueError(f"Invalid MQTT topic entry: {topic!r}")
+    MQTT_TOPICS = topics
 
 
 def timedelta_to_hours(td: timedelta) -> float:
