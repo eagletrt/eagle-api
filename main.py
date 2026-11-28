@@ -1,6 +1,8 @@
 import jwt
+import logging
 import schedule
 from time import sleep
+from functools import wraps
 from threading import Thread
 from pony.orm import db_session, desc
 from datetime import datetime, timedelta, timezone
@@ -269,16 +271,30 @@ def deleteActivePresenze():
             p.note = "Closed due to inactivity"
 
 
+def safe_job(func):
+    """Log a job's exception instead of letting it kill the scheduler thread."""
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        except Exception:
+            logging.exception(f"Scheduled job '{func.__name__}' failed")
+    return wrapper
+
+
 def run_schedules():
     while True:
-        schedule.run_pending()
+        try:
+            schedule.run_pending()
+        except Exception:
+            logging.exception("Scheduler loop error")
         sleep(10)
 
 
 if __name__ == "__main__":
     import uvicorn
-    schedule.every().day.at("04:00").do(deleteActivePresenze)
-    schedule.every(15).minutes.do(utils.update_mqtt_topics)
+    schedule.every().day.at("04:00").do(safe_job(deleteActivePresenze))
+    schedule.every(15).minutes.do(safe_job(utils.update_mqtt_topics))
     Thread(target=run_schedules, daemon=True).start()
     utils.update_mqtt_topics()
     uvicorn.run(app, host=settings.API_HOST, port=settings.API_PORT, root_path=settings.API_PATH)
